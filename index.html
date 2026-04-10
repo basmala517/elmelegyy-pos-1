@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام المليجي الذكي | الإصدار المؤسسي V17</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --primary: #6366f1; --bg: #0b0f1a; --card: #161e2d; --text: #f8fafc; --success: #10b981; --danger: #ef4444; --warning: #f59e0b; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); margin: 0; padding-bottom: 80px; }
+        
+        /* Dashboard Header */
+        header { background: linear-gradient(135deg, #4338ca, #1e1b4b); padding: 20px; border-radius: 0 0 30px 30px; border-bottom: 4px solid var(--warning); }
+        .goal-bar { background: rgba(255,255,255,0.1); border-radius: 10px; height: 10px; margin-top: 10px; overflow: hidden; }
+        .goal-progress { background: var(--success); height: 100%; transition: 0.5s; }
+
+        .container { padding: 15px; max-width: 600px; margin: auto; }
+        
+        /* وضع التاجر المشغول */
+        .busy-mode { display: flex; gap: 5px; margin-bottom: 20px; background: var(--card); padding: 10px; border-radius: 15px; border: 1px dashed var(--primary); }
+        .busy-mode input { flex: 1; padding: 10px; border-radius: 8px; border: none; background: #2d3748; color: white; }
+
+        /* نصائح AI */
+        .ai-tip { background: rgba(99, 102, 241, 0.15); border-right: 4px solid var(--primary); padding: 12px; border-radius: 10px; margin-bottom: 20px; font-size: 13px; line-height: 1.6; }
+
+        .item-card { background: var(--card); padding: 15px; border-radius: 15px; margin-bottom: 12px; border: 1px solid rgba(255,255,255,0.05); }
+        .status-pill { font-size: 10px; padding: 3px 8px; border-radius: 20px; font-weight: bold; float: left; }
+        
+        nav { position: fixed; bottom: 0; width: 100%; background: #161e2d; display: flex; justify-content: space-around; padding: 15px 0; border-top: 1px solid #2d3748; }
+        .nav-btn { background: none; border: none; font-size: 22px; color: #94a3b8; cursor: pointer; }
+        .active { color: var(--primary); transform: scale(1.1); }
+
+        input, select { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: white; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="margin:0">نظام المليجي المؤسسي</h3>
+            <span id="location-status" style="font-size: 10px; color: var(--success);">📍 طما، سوهاج</span>
+        </div>
+        <div style="margin-top:15px;">
+            <small>هدف الربح الشهري (10,000 ج.م)</small>
+            <div class="goal-bar"><div id="progress" class="goal-progress" style="width: 0%"></div></div>
+        </div>
+    </header>
+
+    <div class="container">
+        <div id="ai-section" class="ai-tip">
+            ✨ <b>توقع السداد:</b> <span id="payment-advice">جاري تحليل البيانات...</span>
+        </div>
+
+        <div class="busy-mode">
+            <input type="text" id="quick-input" placeholder="مثال: أحمد 500 دفع">
+            <button onclick="quickAdd()" style="background:var(--primary); color:white; border:none; padding:10px 15px; border-radius:8px; cursor:pointer;">إضافة ⚡</button>
+        </div>
+
+        <div id="main-view">
+            <canvas id="profitChart" style="margin-bottom: 20px;"></canvas>
+            <div id="client-list"></div>
+        </div>
+
+        <div id="settings-view" style="display:none;">
+            <h4>⚙️ إدارة الأهداف والنشاط</h4>
+            <input type="number" id="monthly-goal" placeholder="حدد هدفك الربحي الشهري">
+            <button onclick="saveGoal()" style="background:var(--success); border:none; color:white; padding:10px; border-radius:8px; width:100%;">تحديث الهدف 🎯</button>
+            <hr style="opacity:0.1; margin: 20px 0;">
+            <button onclick="getLocation()" style="background:var(--primary); border:none; color:white; padding:10px; border-radius:8px; width:100%;">📍 تحديث موقع النشاط الحالي</button>
+        </div>
+    </div>
+
+    <nav>
+        <button class="nav-btn active" onclick="showTab('main', this)">📊</button>
+        <button class="nav-btn" onclick="showTab('settings', this)">⚙️</button>
+        <button class="nav-btn" onclick="shareWithClient()">🔗</button>
+        <button class="nav-btn" onclick="exportExcel()">📤</button>
+    </nav>
+
+    <script>
+        let db = JSON.parse(localStorage.getItem('meligy_v17')) || [];
+        let goal = localStorage.getItem('meligy_goal') || 10000;
+        let myChart;
+
+        function showTab(tab, btn) {
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById('main-view').style.display = tab === 'main' ? 'block' : 'none';
+            document.getElementById('settings-view').style.display = tab === 'settings' ? 'block' : 'none';
+            render();
+        }
+
+        // وضع التاجر المشغول: تحليل الكلام وتحويله لبيانات
+        function quickAdd() {
+            const val = document.getElementById('quick-input').value;
+            const parts = val.split(' ');
+            if(parts.length < 2) return alert("اكتبي الاسم والمبلغ (مثال: علي 100)");
+
+            const name = parts[0];
+            const amt = parseFloat(parts[1]);
+            const type = val.includes('دفع') ? 'in' : 'out';
+
+            const entry = {
+                id: Date.now(),
+                name, amt, type,
+                date: new Date().toLocaleDateString('ar-EG'),
+                location: localStorage.getItem('current_loc') || "غير محدد",
+                timestamp: new Date().getHours()
+            };
+
+            db.unshift(entry);
+            localStorage.setItem('meligy_v17', JSON.stringify(db));
+            document.getElementById('quick-input').value = "";
+            render();
+        }
+
+        function render() {
+            const list = document.getElementById('client-list');
+            list.innerHTML = "";
+            let totalIn = 0;
+
+            db.forEach(i => {
+                if(i.type === 'in') totalIn += i.amt;
+                
+                const statusColor = i.type === 'in' ? 'var(--success)' : 'var(--danger)';
+                const statusText = i.type === 'in' ? 'استلام' : 'دين';
+
+                list.innerHTML += `
+                    <div class="item-card">
+                        <span class="status-pill" style="background:${statusColor}">${statusText}</span>
+                        <b>${i.name}</b>
+                        <div style="display:flex; justify-content:space-between; margin-top:10px;">
+                            <small>📍 ${i.location}</small>
+                            <b style="color:${statusColor}">${i.amt} ج.م</b>
+                        </div>
+                    </div>`;
+            });
+
+            // تحديث شريط الأهداف
+            const progress = (totalIn / goal) * 100;
+            document.getElementById('progress').style.width = Math.min(progress, 100) + "%";
+            
+            updateAIAdvice();
+            updateChart();
+        }
+
+        function updateAIAdvice() {
+            // تحليل بسيط: أفضل وقت للطلب هو وقت تسجيل معظم العمليات الناجحة
+            if(db.length < 3) return;
+            const hours = db.filter(i => i.type === 'in').map(i => i.timestamp);
+            const bestHour = hours.sort((a,b) => hours.filter(v => v===a).length - hours.filter(v => v===b).length).pop();
+            
+            const timeText = bestHour > 12 ? (bestHour-12) + " مساءً" : bestHour + " صباحاً";
+            document.getElementById('payment-advice').innerText = `بناءً على نشاطك، أفضل وقت لمطالبة العملاء بالسداد هو الساعة ${timeText}.`;
+        }
+
+        function getLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(pos => {
+                    localStorage.setItem('current_loc', `سوهاج (${pos.coords.latitude.toFixed(2)})`);
+                    alert("تم تحديث موقع النشاط!");
+                });
+            }
+        }
+
+        function shareWithClient() {
+            const name = prompt("ادخلي اسم العميل للمشاركة:");
+            const clientData = db.filter(i => i.name === name);
+            if(clientData.length === 0) return alert("العميل غير موجود");
+            
+            const total = clientData.reduce((sum, i) => sum + (i.type === 'out' ? i.amt : -i.amt), 0);
+            const msg = `أهلاً ${name}، إجمالي مديونيتك في نظام المليجي هو: ${total} ج.م.`;
+            window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`);
+        }
+
+        function saveGoal() {
+            goal = document.getElementById('monthly-goal').value;
+            localStorage.setItem('meligy_goal', goal);
+            render();
+        }
+
+        function updateChart() {
+            const ctx = document.getElementById('profitChart').getContext('2d');
+            if(myChart) myChart.destroy();
+            myChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: ['إجمالي المحصل', 'الهدف المتبقي'],
+                    datasets: [{
+                        data: [db.filter(i=>i.type==='in').reduce((s,i)=>s+i.amt,0), goal],
+                        backgroundColor: ['#10b981', '#1e293b']
+                    }]
+                },
+                options: { plugins: { legend: { display: false } } }
+            });
+        }
+
+        window.onload = render;
+    </script>
+</body>
+</html>
